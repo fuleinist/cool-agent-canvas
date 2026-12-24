@@ -117,10 +117,16 @@ class InMemoryStore:
 
         Returns (subscriber_id, threading.Queue) — caller must call unsubscribe().
         """
-        self._sub_counter += 1
-        sid = self._sub_counter
-        q: _queue.Queue = _queue.Queue(maxsize=1000)
+        # Bump the counter and publish the subscriber in one critical section.
+        # The increment was previously done outside the lock: two concurrent
+        # subscribe() calls could both read the same _sub_counter value and
+        # write back the same sid, so two subscribers would share one sid.
+        # An unsubscribe(sid) would then drop both queues, and the surviving
+        # subscriber's fan-out loop would stop draining its queue.
         with self._lock:
+            self._sub_counter += 1
+            sid = self._sub_counter
+            q: _queue.Queue = _queue.Queue(maxsize=1000)
             self._subscribers[run_id].append((q, sid))
         return sid, q
 
